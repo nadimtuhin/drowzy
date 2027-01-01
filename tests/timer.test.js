@@ -251,3 +251,39 @@ test('an update keeps every setting and saved session', async () => {
   assert.deepEqual(b.store.local.drowzy_stats, stats);
   assert.ok(![...b.tabs.values()].some(t => /changelog/.test(t.url)), 'What\'s New opened by itself');
 });
+
+test('fresh install uses aggressive fork defaults', async () => {
+  let b = new Browser();
+  b.createTab({ url: 'https://a.example/', silent: true });
+  b.startWorker();
+  await b.emit('runtime.onInstalled', { reason: 'install' });
+  assert.equal(b.store.sync.settings.suspendAfterMinutes, 5);
+  assert.equal(b.store.sync.settings.protectPinned, false);
+  assert.equal(b.store.sync.settings.protectAudio, true);
+  assert.equal(b.store.sync.settings.suspendOnStartup, true);
+  assert.equal(b.store.local.drowzy_forkDefaultsApplied, 1);
+});
+
+test('update migrates untouched upstream defaults once without overwriting later manual changes', async () => {
+  let b = new Browser();
+  b.createTab({ url: 'https://a.example/', silent: true });
+  b.store.sync.settings = {
+    suspendAfterMinutes: 15, whitelist: [], enableAutoSuspend: true,
+    protectPinned: true, protectAudio: true, protectForms: false, suspendOnStartup: true,
+    markSuspendedTabs: false, markPrefix: ''
+  };
+  b.store.local.drowzy_lastChangelogVersion = '1.8.0';
+  b.startWorker();
+  await b.emit('runtime.onInstalled', { reason: 'update', previousVersion: '1.8.0' });
+  assert.equal(b.store.sync.settings.suspendAfterMinutes, 5);
+  assert.equal(b.store.sync.settings.protectPinned, false);
+  assert.equal(b.store.sync.settings.protectAudio, true);
+  assert.equal(b.store.local.drowzy_forkDefaultsApplied, 1);
+
+  // Manually change back to upstream defaults; a subsequent update must preserve it.
+  b.store.sync.settings.suspendAfterMinutes = 15;
+  b.store.sync.settings.protectPinned = true;
+  await b.emit('runtime.onInstalled', { reason: 'update', previousVersion: '1.8.0' });
+  assert.equal(b.store.sync.settings.suspendAfterMinutes, 15);
+  assert.equal(b.store.sync.settings.protectPinned, true);
+});

@@ -2,10 +2,10 @@
 // all listeners at top level for MV3
 
 const DEFAULT_SETTINGS = {
-  suspendAfterMinutes: 15,
+  suspendAfterMinutes: 5,
   whitelist: [],
   enableAutoSuspend: true,
-  protectPinned: true,
+  protectPinned: false,
   protectAudio: true,
   protectForms: false,
   suspendOnStartup: true,
@@ -970,18 +970,54 @@ async function flushTimestamps() {
 
 /* settings */
 
-async function initSettings() {
-  let synced = await chrome.storage.sync.get('settings');
-  if (synced.settings) return;
+function isUntouchedUpstreamDefaults(s) {
+  if (!s || typeof s !== 'object') return false;
+  return (
+    s.suspendAfterMinutes === 15 &&
+    s.protectPinned === true &&
+    s.protectAudio === true &&
+    s.protectForms === false &&
+    s.suspendOnStartup === true &&
+    s.enableAutoSuspend === true &&
+    s.markSuspendedTabs === false &&
+    !s.markPrefix &&
+    (!Array.isArray(s.whitelist) || s.whitelist.length === 0)
+  );
+}
 
-  let local = await chrome.storage.local.get('settings');
-  if (local.settings) {
-    await chrome.storage.sync.set({ settings: local.settings });
-    await chrome.storage.local.remove('settings');
+async function initSettings() {
+  let existing = null;
+  let synced = await chrome.storage.sync.get('settings');
+  if (synced.settings) {
+    existing = synced.settings;
+  } else {
+    let local = await chrome.storage.local.get('settings');
+    if (local.settings) {
+      existing = local.settings;
+      await chrome.storage.sync.set({ settings: local.settings });
+      await chrome.storage.local.remove('settings');
+    }
+  }
+
+  if (existing) {
+    let flag = await chrome.storage.local.get('drowzy_forkDefaultsApplied');
+    if (!flag.drowzy_forkDefaultsApplied) {
+      if (isUntouchedUpstreamDefaults(existing)) {
+        await chrome.storage.sync.set({
+          settings: {
+            ...existing,
+            suspendAfterMinutes: DEFAULT_SETTINGS.suspendAfterMinutes,
+            protectPinned: DEFAULT_SETTINGS.protectPinned
+          }
+        });
+      }
+      await chrome.storage.local.set({ drowzy_forkDefaultsApplied: 1 });
+    }
     return;
   }
 
   await chrome.storage.sync.set({ settings: DEFAULT_SETTINGS });
+  await chrome.storage.local.set({ drowzy_forkDefaultsApplied: 1 });
 }
 
 async function getSettings() {
